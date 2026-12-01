@@ -118,7 +118,7 @@ onMounted(() => {
   <section class="w-full max-w-6xl px-6 flex flex-col z-10 animate-slide-up" style="animation-delay: 0.2s">
     <div class="flex items-center justify-between mb-4 px-2">
       <h2 class="text-xl font-bold text-slate-800 dark:text-white transition-colors">
-        ທົດລອງນຳໃຊ້ (Interactive Demo)
+        API Playground
       </h2>
       
       <!-- Current Dynamic Endpoint -->

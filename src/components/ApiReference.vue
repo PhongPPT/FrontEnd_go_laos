@@ -17,7 +17,7 @@ const copyToClipboard = (text, id) => {
   <section class="w-full max-w-4xl px-6 mb-12 z-10 animate-slide-up" style="animation-delay: 0.1s">
     <div class="bg-white/70 dark:bg-slate-800/70 backdrop-blur-xl border border-white/40 dark:border-slate-700/50 shadow-xl dark:shadow-2xl rounded-2xl p-6 transition-all hover:shadow-2xl">
       <h2 class="text-xl font-bold text-slate-800 dark:text-white mb-4 flex items-center gap-2 transition-colors">
-        📖 API Paths (API Reference)
+        REST API Reference
       </h2>
       <div class="space-y-3">
         
