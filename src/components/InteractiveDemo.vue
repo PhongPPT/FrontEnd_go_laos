@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue'
-import axios from 'axios'
+import api, { API_URL, isRateLimited } from '../services/api'
 
 const provinces = ref([])
 const districts = ref([])
@@ -20,12 +20,11 @@ const errorVillages = ref(null)
 
 const parseError = (err) => {
   if (err.response && err.response.status === 429) {
-    return '⚠️ ທ່ານຮ້ອງຂໍຂໍ້ມູນໄວເກີນໄປ. ກະລຸນາລໍຖ້າຈັກໜ້ອຍແລ້ວລອງໃໝ່.'
+    return 'ກະລຸນາລອງໃໝ່ພາຍຫຼັງ'
   }
-  return '🔌 ກະລຸນາລອງໃໝ່ພາຍຫລັງ.'
+  return 'ກະລຸນາລອງໃໝ່ພາຍຫຼັງ'
 }
 
-const API_URL = import.meta.env.VITE_API_URL
 const currentEndpoint = ref(`${API_URL}/provinces`)
 const copiedId = ref(null)
 
@@ -40,11 +39,13 @@ const copyToClipboard = (text, id) => {
 const emit = defineEmits(['select-geo'])
 
 const fetchProvinces = async () => {
+  if (isRateLimited.value) return
+
   loadingProvinces.value = true
   errorProvinces.value = null
   currentEndpoint.value = `${API_URL}/provinces`
   try {
-    const res = await axios.get(`${API_URL}/provinces?limit=100`)
+    const res = await api.get('/provinces', { params: { limit: 100 } })
     provinces.value = res.data.data.list_data || []
   } catch (err) {
     console.error('Error fetching provinces:', err)
@@ -55,6 +56,8 @@ const fetchProvinces = async () => {
 }
 
 const selectProvince = async (prov) => {
+  if (isRateLimited.value) return
+
   selectedProvince.value = prov
   selectedDistrict.value = null
   selectedVillage.value = null
@@ -69,7 +72,7 @@ const selectProvince = async (prov) => {
   errorDistricts.value = null
   currentEndpoint.value = `${API_URL}/provinces/${prov.id}/districts`
   try {
-    const res = await axios.get(`${API_URL}/provinces/${prov.id}/districts?limit=100`)
+    const res = await api.get(`/provinces/${prov.id}/districts`, { params: { limit: 100 } })
     districts.value = res.data.data.list_data || []
   } catch (err) {
     console.error('Error fetching districts:', err)
@@ -80,6 +83,8 @@ const selectProvince = async (prov) => {
 }
 
 const selectDistrict = async (dist) => {
+  if (isRateLimited.value) return
+
   selectedDistrict.value = dist
   selectedVillage.value = null
   villages.value = []
@@ -92,7 +97,7 @@ const selectDistrict = async (dist) => {
   errorVillages.value = null
   currentEndpoint.value = `${API_URL}/districts/${dist.id}/villages`
   try {
-    const res = await axios.get(`${API_URL}/districts/${dist.id}/villages?limit=100`)
+    const res = await api.get(`/districts/${dist.id}/villages`, { params: { limit: 100 } })
     villages.value = res.data.data.list_data || []
   } catch (err) {
     console.error('Error fetching villages:', err)
@@ -153,7 +158,7 @@ onMounted(() => {
               <p class="text-red-500 dark:text-red-400 font-bold text-lg">ເກີດຂໍ້ຜິດພາດ!</p>
             </div>
             <p class="text-red-500/80 dark:text-red-400/80 font-medium text-sm mb-4">{{ errorProvinces }}</p>
-            <button @click="fetchProvinces" class="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-sm font-semibold transition-colors">
+            <button @click="fetchProvinces" :disabled="isRateLimited" class="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50">
               🔄 ລອງໃໝ່ອີກຄັ້ງ
             </button>
           </div>
@@ -165,6 +170,7 @@ onMounted(() => {
               v-for="p in provinces" 
               :key="p.id"
               @click="selectProvince(p)"
+              :disabled="isRateLimited"
               :class="['w-full text-left p-4 rounded-xl transition-all duration-200 border', 
                 selectedProvince?.id === p.id 
                   ? 'bg-primary text-white border-primary shadow-md transform scale-[1.02]' 
@@ -197,7 +203,7 @@ onMounted(() => {
               <p class="text-red-500 dark:text-red-400 font-bold">ດຶງຂໍ້ມູນບໍ່ສຳເລັດ</p>
             </div>
             <p class="text-red-500/80 dark:text-red-400/80 font-medium text-sm mb-4">{{ errorDistricts }}</p>
-            <button @click="selectProvince(selectedProvince)" class="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-sm font-semibold transition-colors">
+            <button @click="selectProvince(selectedProvince)" :disabled="isRateLimited" class="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50">
               🔄 ລອງໃໝ່ອີກຄັ້ງ
             </button>
           </div>
@@ -210,6 +216,7 @@ onMounted(() => {
               v-for="d in districts" 
               :key="d.id"
               @click="selectDistrict(d)"
+              :disabled="isRateLimited"
               :class="['w-full text-left p-4 rounded-xl transition-all duration-200 border', 
                 selectedDistrict?.id === d.id 
                   ? 'bg-emerald-500 text-white border-emerald-500 shadow-md transform scale-[1.02]' 
@@ -242,7 +249,7 @@ onMounted(() => {
               <p class="text-red-500 dark:text-red-400 font-bold">ດຶງຂໍ້ມູນບໍ່ສຳເລັດ</p>
             </div>
             <p class="text-red-500/80 dark:text-red-400/80 font-medium text-sm mb-4">{{ errorVillages }}</p>
-            <button @click="selectDistrict(selectedDistrict)" class="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-sm font-semibold transition-colors">
+            <button @click="selectDistrict(selectedDistrict)" :disabled="isRateLimited" class="px-4 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-xl text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50">
               🔄 ລອງໃໝ່ອີກຄັ້ງ
             </button>
           </div>
@@ -255,6 +262,7 @@ onMounted(() => {
               v-for="v in villages" 
               :key="v.id"
               @click="selectVillage(v)"
+              :disabled="isRateLimited"
               :class="['w-full text-left p-4 rounded-xl transition-all duration-200 border', 
                 selectedVillage?.id === v.id 
                   ? 'bg-blue-500 text-white border-blue-500 shadow-md transform scale-[1.02]' 
