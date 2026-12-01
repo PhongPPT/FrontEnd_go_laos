@@ -2,6 +2,7 @@
 import { nextTick, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import api from '../services/api'
 
 const isLayerMenuOpen = ref(false)
 
@@ -21,28 +22,9 @@ const mapContainer = ref(null)
 const map = ref(null)
 const isTileLoading = ref(true)
 const tileError = ref(false)
-
-// Mock Data for Laos Provinces (we will use this since API doesn't have lat/lng yet)
-const mockProvinces = [
-  { id: 1, name_en: 'Vientiane Capital', name_la: 'ນະຄອນຫຼວງວຽງຈັນ', lat: 17.9757, lng: 102.6331 },
-  { id: 2, name_en: 'Phongsaly', name_la: 'ຜົ້ງສາລີ', lat: 21.6833, lng: 102.1000 },
-  { id: 3, name_en: 'Luang Namtha', name_la: 'ຫຼວງນໍ້າທາ', lat: 20.9499, lng: 101.4000 },
-  { id: 4, name_en: 'Oudomxay', name_la: 'ອຸດົມໄຊ', lat: 20.7333, lng: 101.9833 },
-  { id: 5, name_en: 'Bokeo', name_la: 'ບໍ່ແກ້ວ', lat: 20.2833, lng: 100.4167 },
-  { id: 6, name_en: 'Luang Prabang', name_la: 'ຫຼວງພະບາງ', lat: 19.8833, lng: 102.1333 },
-  { id: 7, name_en: 'Houaphanh', name_la: 'ຫົວພັນ', lat: 20.4167, lng: 104.0000 },
-  { id: 8, name_en: 'Xayaboury', name_la: 'ໄຊຍະບູລີ', lat: 19.2500, lng: 101.7500 },
-  { id: 9, name_en: 'Xiengkhouang', name_la: 'ຊຽງຂວາງ', lat: 19.3333, lng: 103.3333 },
-  { id: 10, name_en: 'Vientiane Province', name_la: 'ວຽງຈັນ', lat: 18.8333, lng: 102.3333 },
-  { id: 11, name_en: 'Borikhamxay', name_la: 'ບໍລິຄຳໄຊ', lat: 18.3833, lng: 103.9167 },
-  { id: 12, name_en: 'Khammouane', name_la: 'ຄຳມ່ວນ', lat: 17.5500, lng: 105.2167 },
-  { id: 13, name_en: 'Savannakhet', name_la: 'ສະຫວັນນະເຂດ', lat: 16.5500, lng: 104.7500 },
-  { id: 14, name_en: 'Salavan', name_la: 'ສາລະວັນ', lat: 15.7167, lng: 106.4167 },
-  { id: 15, name_en: 'Sekong', name_la: 'ເຊກອງ', lat: 15.3333, lng: 106.7167 },
-  { id: 16, name_en: 'Champasak', name_la: 'ຈຳປາສັກ', lat: 14.8833, lng: 105.8833 },
-  { id: 17, name_en: 'Attapeu', name_la: 'ອັດຕະປື', lat: 14.8000, lng: 106.8333 },
-  { id: 18, name_en: 'Xaysomboun', name_la: 'ໄຊສົມບູນ', lat: 18.8167, lng: 103.0833 },
-]
+const isLoadingProvinces = ref(false)
+const provinceLoadError = ref(false)
+const provinceMarkers = L.layerGroup()
 
 const props = defineProps({
   selectedGeo: {
@@ -77,6 +59,23 @@ const tiles = {
 
 let activeTileLayer = null
 
+const isValidCoordinate = (lat, lng) => (
+  Number.isFinite(Number(lat))
+  && Number.isFinite(Number(lng))
+  && Number(lat) >= -90
+  && Number(lat) <= 90
+  && Number(lng) >= -180
+  && Number(lng) <= 180
+)
+
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (character) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  "'": '&#39;',
+  '"': '&quot;',
+}[character]))
+
 const changeTile = (tileKey) => {
   if (!map.value || !tiles[tileKey]) return
 
@@ -108,8 +107,8 @@ const retryTileLayer = () => changeTile(currentTile.value)
 
 const createPopupHTML = (title, subtitle, typeStr, lat, lng) => `
   <div class="custom-popup-content flex flex-col items-center p-3 font-sans min-w-[150px]">
-    <h3 class="font-bold text-xl text-slate-800 mb-1 text-center w-full">${title}</h3>
-    ${subtitle ? `<p class="text-sm text-slate-500 m-0 mb-3 text-center w-full">${subtitle}</p>` : ''}
+    <h3 class="font-bold text-xl text-slate-800 mb-1 text-center w-full">${escapeHtml(title)}</h3>
+    ${subtitle ? `<p class="text-sm text-slate-500 m-0 mb-3 text-center w-full">${escapeHtml(subtitle)}</p>` : ''}
     <div class="mb-4">
       <span class="inline-flex items-center justify-center px-3 py-1 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg">
         ${typeStr}
@@ -120,6 +119,42 @@ const createPopupHTML = (title, subtitle, typeStr, lat, lng) => `
     </div>
   </div>
 `
+
+const loadProvinceMarkers = async () => {
+  if (!map.value) return
+
+  isLoadingProvinces.value = true
+  provinceLoadError.value = false
+  provinceMarkers.clearLayers()
+
+  try {
+    const response = await api.get('/provinces', { params: { limit: 100 } })
+    const provinces = response.data?.data?.list_data ?? []
+
+    provinces
+      .filter((province) => isValidCoordinate(province.lat, province.lng))
+      .forEach((province) => {
+        const marker = L.marker([Number(province.lat), Number(province.lng)])
+        marker.bindPopup(createPopupHTML(
+          province.name || 'ທີ່ຕັ້ງ',
+          province.name_en || '',
+          'ແຂວງ',
+          province.lat,
+          province.lng,
+        ), {
+          className: 'modern-popup',
+          closeButton: true,
+          minWidth: 200,
+        })
+        provinceMarkers.addLayer(marker)
+      })
+  } catch (error) {
+    console.error('Unable to load province markers:', error)
+    provinceLoadError.value = true
+  } finally {
+    isLoadingProvinces.value = false
+  }
+}
 
 watch(() => props.selectedGeo, (newGeo) => {
   if (newGeo && newGeo.lat && newGeo.lng && map.value) {
@@ -178,15 +213,8 @@ onMounted(() => {
   // Add initial tile layer
   changeTile('osm')
 
-  // Add initial mock markers for provinces
-  mockProvinces.forEach(province => {
-    const marker = L.marker([province.lat, province.lng]).addTo(map.value)
-    marker.bindPopup(createPopupHTML(province.name_la, province.name_en, 'ແຂວງ', province.lat, province.lng), {
-      className: 'modern-popup',
-      closeButton: true,
-      minWidth: 200
-    })
-  })
+  provinceMarkers.addTo(map.value)
+  loadProvinceMarkers()
 
   // Leaflet can calculate an incorrect viewport while Vue is animating a
   // component into view. Recalculate after the browser has painted it.
@@ -267,6 +295,13 @@ onMounted(() => {
             ໂຫຼດໃໝ່
           </button>
         </div>
+      </div>
+
+      <div v-if="isLoadingProvinces || provinceLoadError" class="absolute bottom-6 left-6 z-[500] rounded-lg bg-white/90 px-3 py-2 text-sm font-medium text-slate-700 shadow-lg backdrop-blur dark:bg-slate-800/90 dark:text-slate-200">
+        <span v-if="isLoadingProvinces">ກຳລັງໂຫຼດຂໍ້ມູນແຂວງ...</span>
+        <button v-else type="button" class="text-red-600 underline decoration-red-300 underline-offset-2 dark:text-red-300" @click="loadProvinceMarkers">
+          ບໍ່ສາມາດໂຫຼດຂໍ້ມູນແຂວງ. ກົດເພື່ອລອງໃໝ່
+        </button>
       </div>
     </div>
   </section>
